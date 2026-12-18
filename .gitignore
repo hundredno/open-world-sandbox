@@ -147,3 +147,12 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# --- open-world-sandbox ---
+# Playtest recordings / reports (never committed)
+recordings/
+test-results/
+playwright-report/
+# Raw downloads used by the map bake (baked output in public/maps IS committed)
+.cache/
+.wrangler/

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1720" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Live any life in a real Australian city — a low-poly 3D life sandbox in your browser." />
+    <title>Open World Sandbox</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23123'/%3E%3Cpath d='M10 46h44M16 46V26h8v20M28 46V14h10v32M42 46V30h8v16' stroke='%23ffd166' stroke-width='4' fill='none'/%3E%3C/svg%3E" />
+    <style>
+      /* critical boot styles: visible before the module loads */
+      html, body { margin: 0; height: 100%; background: #0f1720; color: #e8eef5; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #boot { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 35%, #1c2a3a, #0f1720 70%); z-index: 50; transition: opacity .35s; }
+      #boot .spin { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #ffffff22; border-top-color: #ffd166; animation: s 0.9s linear infinite; margin: 0 auto 14px; }
+      @keyframes s { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="Game view"></canvas>
+      <div id="ui"></div>
+      <div id="boot"><div style="text-align:center"><div class="spin"></div><div>Loading…</div>
+        <p style="font-size:13px;margin-top:18px"><a style="color:#4cc9f0" href="https://github.com/hundredno/open-world-sandbox" target="_blank" rel="noopener">⑂ Fork me on GitHub</a> · <a style="color:#4cc9f0" href="https://maize.live" target="_blank" rel="noopener">More games on Maize.Live</a> · <a style="color:#4cc9f0" href="open-world-sandbox.html" download>⬇ Offline version</a></p></div></div>
+      <div id="version" aria-hidden="true"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,322 @@
+{
+  "version": 1,
+  "chunkSize": 256,
+  "halfSize": 3072,
+  "farSize": 24000,
+  "cities": [
+    {
+      "id": "melbourne",
+      "pbf": "https://download.bbbike.org/osm/bbbike/Melbourne/Melbourne.osm.pbf",
+      "name": "Melbourne",
+      "center": [
+        -37.8136,
+        144.9631
+      ],
+      "startable": true,
+      "landmarks": [
+        {
+          "id": "flinders-dome",
+          "kind": "flindersDome",
+          "at": [
+            -37.81822,
+            144.96708
+          ],
+          "tint": {
+            "radius": 40,
+            "color": "#d9a24a"
+          }
+        },
+        {
+          "id": "flinders-clock",
+          "kind": "flindersClockTower",
+          "at": [
+            -37.81858,
+            144.96515
+          ],
+          "tint": {
+            "radius": 30,
+            "color": "#d9a24a"
+          }
+        },
+        {
+          "id": "arts-spire",
+          "kind": "artsSpire",
+          "at": [
+            -37.82145,
+            144.96878
+          ]
+        },
+        {
+          "id": "mcg",
+          "kind": "stadium",
+          "at": [
+            -37.81998,
+            144.9834
+          ],
+          "replace": 130,
+          "params": {
+            "rx": 105,
+            "ry": 95,
+            "height": 42,
+            "towers": 6,
+            "color": "#e8e4da"
+          }
+        },
+        {
+          "id": "shrine",
+          "kind": "shrine",
+          "at": [
+            -37.8305,
+            144.9734
+          ],
+          "replace": 50
+        },
+        {
+          "id": "exhibition",
+          "kind": "exhibitionBuilding",
+          "at": [
+            -37.80465,
+            144.97166
+          ],
+          "replace": 85,
+          "alignToBuilding": true
+        },
+        {
+          "id": "eureka",
+          "kind": "goldCrown",
+          "at": [
+            -37.82153,
+            144.96436
+          ]
+        }
+      ],
+      "coastPbf": false
+    },
+    {
+      "id": "sydney",
+      "pbf": "https://download.openstreetmap.fr/extracts/oceania/australia/new_south_wales-latest.osm.pbf",
+      "name": "Sydney",
+      "center": [
+        -33.8688,
+        151.2093
+      ],
+      "startable": true,
+      "landmarks": [
+        {
+          "id": "harbour-bridge",
+          "kind": "archBridge",
+          "at": [
+            -33.85228,
+            151.21081
+          ],
+          "alignToWay": "Sydney Harbour Bridge",
+          "params": {
+            "span": 503,
+            "rise": 134
+          }
+        },
+        {
+          "id": "opera-house",
+          "kind": "operaHouse",
+          "at": [
+            -33.85678,
+            151.2153
+          ],
+          "replace": 95,
+          "alignToBuilding": true
+        },
+        {
+          "id": "sydney-tower",
+          "kind": "needleTower",
+          "at": [
+            -33.87048,
+            151.20891
+          ],
+          "params": {
+            "height": 309,
+            "podHeight": 250,
+            "podRadius": 18,
+            "color": "#d8c070"
+          }
+        },
+        {
+          "id": "central-clock",
+          "kind": "clockTower",
+          "at": [
+            -33.8833,
+            151.2066
+          ],
+          "params": {
+            "height": 75,
+            "color": "#d6b98a"
+          }
+        }
+      ],
+      "coastPbf": false
+    },
+    {
+      "id": "perth",
+      "pbf": "https://download.bbbike.org/osm/bbbike/Perth/Perth.osm.pbf",
+      "name": "Perth",
+      "center": [
+        -31.9523,
+        115.8613
+      ],
+      "startable": true,
+      "landmarks": [
+        {
+          "id": "bell-tower",
+          "kind": "bellTower",
+          "at": [
+            -31.95896,
+            115.8584
+          ],
+          "replace": 25
+        },
+        {
+          "id": "war-memorial",
+          "kind": "obelisk",
+          "at": [
+            -31.96075,
+            115.84525
+          ],
+          "params": {
+            "height": 18
+          }
+        },
+        {
+          "id": "perth-stadium",
+          "kind": "stadium",
+          "at": [
+            -31.9512,
+            115.88895
+          ],
+          "replace": 150,
+          "params": {
+            "rx": 135,
+            "ry": 115,
+            "height": 48,
+            "towers": 0,
+            "color": "#d8d4c8"
+          }
+        }
+      ],
+      "coastPbf": false
+    },
+    {
+      "id": "adelaide",
+      "pbf": "https://download.bbbike.org/osm/bbbike/Adelaide/Adelaide.osm.pbf",
+      "name": "Adelaide",
+      "center": [
+        -34.9285,
+        138.6007
+      ],
+      "startable": true,
+      "landmarks": [
+        {
+          "id": "adelaide-oval",
+          "kind": "stadium",
+          "at": [
+            -34.9156,
+            138.5961
+          ],
+          "replace": 135,
+          "params": {
+            "rx": 115,
+            "ry": 100,
+            "height": 38,
+            "towers": 0,
+            "color": "#ece8de"
+          }
+        },
+        {
+          "id": "rail-station",
+          "kind": "tint",
+          "at": [
+            -34.9211,
+            138.5958
+          ],
+          "tint": {
+            "radius": 60,
+            "color": "#d8c7a4"
+          }
+        }
+      ],
+      "coastPbf": false
+    },
+    {
+      "id": "hobart",
+      "pbf": "https://download.openstreetmap.fr/extracts/oceania/australia/tasmania-latest.osm.pbf",
+      "name": "Hobart",
+      "center": [
+        -42.8821,
+        147.3272
+      ],
+      "startable": true,
+      "landmarks": [
+        {
+          "id": "salamanca",
+          "kind": "tint",
+          "at": [
+            -42.8869,
+            147.3327
+          ],
+          "tint": {
+            "radius": 120,
+            "color": "#c9a77c"
+          }
+        }
+      ]
+    },
+    {
+      "id": "canberra",
+      "pbf": "https://download.bbbike.org/osm/bbbike/Canberra/Canberra.osm.pbf",
+      "name": "Canberra",
+      "center": [
+        -35.295,
+        149.126
+      ],
+      "startable": false,
+      "landmarks": [
+        {
+          "id": "parliament-flag",
+          "kind": "flagMast",
+          "at": [
+            -35.30812,
+            149.12446
+          ],
+          "params": {
+            "height": 81
+          }
+        },
+        {
+          "id": "cook-jet",
+          "kind": "waterJet",
+          "at": [
+            -35.2905,
+            149.1256
+          ],
+          "params": {
+            "height": 147
+          }
+        },
+        {
+          "id": "black-mountain-tower",
+          "kind": "needleTower",
+          "at": [
+            -35.2753,
+            149.0977
+          ],
+          "replace": 25,
+          "params": {
+            "height": 195,
+            "podHeight": 60,
+            "podRadius": 16,
+            "color": "#dcdcdc"
+          }
+        }
+      ],
+      "coastPbf": false
+    }
+  ]
+}
