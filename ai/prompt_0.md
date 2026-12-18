@@ -1,8 +1,6 @@
 
 
-[Describe the game you want to make here]
-
-
+Create a 3d open world sandbox game, that follows this storyline: you are whoever you want to be. at the start you can type in your own name and what you look like. You start in a run-down apartment building, with 1000 coins snd some basic furniture. at the start you also choose where to start in from the options of Sydney, Melbourne, Perth, Adelaide or Hobart. You live out a life in the starting city, get a job, invest, earn money basically do anything you could do in real life, and the game responds acordingly, for example, you break a law, you get fined but that's if you get caught, caught speeding? they send an actual letter to you virtual in game postbox, you can punch the post person in the face before they put the letter in the box and it won't show up. you can go to university, TAFE and get a degree or PHD. you can do anything basically. also drive a car. you can buy clothes, move to the country side start a farm. sell things for profit, you can go on the run and anything. but nothing inapropriate.
 
 
 # General
