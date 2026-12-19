@@ -1,0 +1,1 @@
+add to the admin pannel that you can get any item in the game. and also make it so that when you mark something on the map it shows you a yellow line going along the roads to lead you to the destination. this line can be seen in game and not just the map. when the stranger aproaches you you follow him to the black market if you've done a crime

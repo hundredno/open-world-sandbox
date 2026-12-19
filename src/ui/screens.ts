@@ -2,6 +2,7 @@
 import { h, ui, REPO_URL, MAIZE_URL } from './dom';
 import { BINDINGS, TOUCH_LAYOUT, GAMEPAD_LAYOUT } from '../input/bindings';
 import { PRESETS, saveQuality, type DeviceInfo, type QualitySettings, type Tier } from '../boot/quality';
+import { ADMIN_CODE } from './admin';
 
 export function linksFooter(): HTMLElement {
   return h('div', null,
@@ -109,13 +110,39 @@ export interface TitleOptions {
   onExport?: () => void;
   onQuit?: () => void;
   onQuality?: (q: QualitySettings) => void;
+  /** Esc-screen admin mode: typing the code unlocks the Admin tab */
+  admin?: { active: boolean; onUnlock: () => void; panel: (rerender: () => void) => HTMLElement };
 }
 
 /** The title screen; in-game it doubles as the Esc pause screen. */
 export function showTitle(o: TitleOptions): HTMLElement {
   const root = h('div', { class: `screen ${o.mode === 'title' ? 'backdrop' : 'dim'}`, id: 'title' });
   const body = h('div', { class: 'inner' });
-  let tab: 'menu' | 'controls' | 'settings' = 'menu';
+  let tab: 'menu' | 'controls' | 'settings' | 'admin' = 'menu';
+  const unlock = () => {
+    if (!o.admin || o.admin.active) return;
+    o.admin.active = true;
+    o.admin.onUnlock();
+    tab = 'admin';
+    render();
+  };
+  if (o.mode === 'pause' && o.admin) {
+    let buf = '';
+    const onKey = (e: KeyboardEvent) => {
+      if (!root.isConnected) { window.removeEventListener('keydown', onKey); return; }
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (e.key.length !== 1) return;
+      buf = (buf + e.key.toLowerCase()).slice(-ADMIN_CODE.length);
+      if (buf === ADMIN_CODE) unlock();
+    };
+    window.addEventListener('keydown', onKey);
+  }
+  const codeField = () => {
+    if (!o.admin || o.admin.active) return null;
+    const inp = h('input', { type: 'text', placeholder: 'Code', autocomplete: 'off', style: 'max-width:200px' });
+    inp.addEventListener('input', () => { if (inp.value.trim().toLowerCase() === ADMIN_CODE) unlock(); });
+    return h('label', { class: 'field' }, h('span', null, 'Code'), inp);
+  };
   const render = () => {
     body.replaceChildren(
       h('div', { class: 'logo' },
@@ -123,13 +150,16 @@ export function showTitle(o: TitleOptions): HTMLElement {
         h('p', null, o.mode === 'pause' ? 'Paused' : 'Live any life in a real Australian city.'),
       ),
       h('div', { class: 'tabs', style: 'justify-content:center' },
-        ...(['menu', 'controls', 'settings'] as const).map((t) => {
-          const b = h('button', { class: `btn small ${tab === t ? 'active' : ''}` }, t === 'menu' ? (o.mode === 'pause' ? 'Menu' : 'Play') : t === 'controls' ? 'Controls' : 'Settings');
+        ...(['menu', 'controls', 'settings', 'admin'] as const).filter((t) => t !== 'admin' || o.admin?.active).map((t) => {
+          const b = h('button', { class: `btn small ${tab === t ? 'active' : ''}` }, t === 'menu' ? (o.mode === 'pause' ? 'Menu' : 'Play') : t === 'controls' ? 'Controls' : t === 'admin' ? '🛠 Admin' : 'Settings');
           b.onclick = () => { tab = t; render(); };
           return b;
         }),
       ),
-      tab === 'menu' ? menu() : tab === 'controls' ? h('div', { class: 'panel' }, controlsPanel()) : h('div', { class: 'panel' }, settingsPanel(o.quality, o.device, (q) => o.onQuality?.(q))),
+      tab === 'menu' ? menu()
+        : tab === 'controls' ? h('div', { class: 'panel' }, controlsPanel())
+        : tab === 'admin' && o.admin ? h('div', { class: 'panel' }, o.admin.panel(render))
+        : h('div', { class: 'panel' }, settingsPanel(o.quality, o.device, (q) => o.onQuality?.(q)), o.mode === 'pause' ? codeField() : null),
       linksFooter(),
     );
   };

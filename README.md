@@ -24,10 +24,20 @@ npm run dev            # http://localhost:5173
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests (sim rules, baked map format) + balance simulation |
 | `npm run balance` | Headless balance simulation only (prints a weekly money table per play style) |
-| `npm run playtest -- [worker slacker mobile offline]` | Bots play through the real UI; video + screenshots + reports in `recordings/` (gitignored). Needs a running dev/preview server and `npx playwright install ffmpeg` once |
+| `npm run playtest -- [worker slacker shopper burglar admin driver night citizen mobile offline]` | Bots play through the real UI; video + screenshots + reports in `recordings/` (gitignored). Needs a running dev/preview server and `npx playwright install ffmpeg` once |
 | `npm run perf -- [url]` | Time-to-interactive under throttled network/CPU (spec: ≤ 3 s) against a preview server |
 | `npm run bake -- [city…]` | Re-bake the real-world maps (see below) |
 | `npm run deploy` | Build and deploy to Cloudflare (Workers static assets, `preview_urls: false`) |
+
+## Admin mode (testing)
+
+Press **Esc** in game and type `iam100yearsold` on the pause screen (touch devices: Settings →
+Code). An **Admin** tab appears (saved with the game): fly / noclip, teleport (home, work,
+landmarks, suburbs, nearest places, coordinates, map waypoint), add money, grant and move into
+property, set the hidden reputation and fame, set or clear the wanted level and criminal record,
+fill needs / god mode, set the hour / skip days / time speed, give any job, qualification or
+licence, give any item in the game, pedestrian density, law tools (fine notice, demerits, warrant,
+court case, community service, send the postie now), spawn good-deed events, and a debug readout.
 
 ## Maps
 

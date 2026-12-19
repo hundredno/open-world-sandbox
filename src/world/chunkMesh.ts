@@ -12,21 +12,48 @@ export interface ChunkBuildOptions {
   tints: string[];
   /** areas where bridges carry no piers (e.g. under a hand-modelled arch) */
   noPier: { x: number; y: number; r: number }[];
+  /** shop/business POIs inside this chunk's buildings: building index -> POI kind */
+  shops: Map<number, string>;
+  streetFurniture: boolean;
   materials: {
     ground: THREE.Material;
     building: THREE.Material;
     water: THREE.Material;
     vcolor: THREE.Material;
+    lamp: THREE.Material;
   };
 }
 
+export type EntranceKind = 'shop' | 'mall' | 'office' | 'house';
+export interface Entrance {
+  key: string; // `${cx}_${cy}:${b}`
+  b: number;
+  x: number; // just outside the door (map coords)
+  y: number;
+  face: number; // outward normal angle
+  kind: EntranceKind;
+  poiKind?: string;
+  height: number;
+  buildingKind: BuildingKind;
+  area: number;
+}
+
+const MALL_KINDS = new Set(['mall', 'department_store']);
+const SHOP_KINDS = new Set(['fast_food', 'cafe', 'bakery', 'restaurant', 'pub', 'supermarket', 'convenience', 'fuel', 'pharmacy', 'clothes', 'sports', 'electronics', 'hardware', 'shop', 'pawn', 'car_dealer', 'bank']);
+const AWNING: Record<string, string> = { supermarket: '#2f8f4e', fast_food: '#c0392b', cafe: '#6b4a2b', bakery: '#b5651d', restaurant: '#7b1e1e', pub: '#1f4d2e', clothes: '#7b4fd6', pharmacy: '#1e8f6e', car_dealer: '#b03a2e', bank: '#0b4f8a', convenience: '#e67e22', fuel: '#d4ac0d', sports: '#2d6cdf', mall: '#34495e', department_store: '#34495e' };
+
 export interface BuiltChunk {
   group: THREE.Group;
+  entrances: Entrance[];
+  /** parked cars: [x, y, z, angle, seed] per car (rendered + simulated by the vehicle system) */
+  parked: Float32Array;
   dispose(): void;
   /** Bridge deck segments for physics: [x0,y0,z0,x1,y1,z1,halfWidth] */
   decks: Float32Array;
   /** Tree trunk circles for physics: [x,y,r] */
   treeCircles: Float32Array;
+  /** fixed speed cameras: [x, y, roadAngle, speedLimit] */
+  cameras: Float32Array;
 }
 
 // ---------------------------------------------------------------- colours
@@ -549,6 +576,188 @@ export function pointInPoly(x: number, y: number, pts: Float32Array): boolean {
   return inside;
 }
 
+// ---------------------------------------------------------------- entrances, street furniture
+function polyArea(pts: Float32Array): number {
+  let a = 0;
+  const n = pts.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) a += pts[j * 2] * pts[i * 2 + 1] - pts[i * 2] * pts[j * 2 + 1];
+  return a / 2;
+}
+
+function nearestRoadPoint(c: ChunkData, x: number, y: number): [number, number] | null {
+  let best: [number, number] | null = null, bd = 80;
+  for (const r of c.roads) {
+    if (r.tunnel || r.bridge || r.cls > RoadClass.Pedestrian) continue;
+    for (let i = 0; i < r.pts.length - 2; i += 2) {
+      const ax = r.pts[i], ay = r.pts[i + 1], bx = r.pts[i + 2], by = r.pts[i + 3];
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+      const px = ax + t * dx, py = ay + t * dy;
+      const d = Math.hypot(px - x, py - y);
+      if (d < bd) { bd = d; best = [px, py]; }
+    }
+  }
+  return best;
+}
+
+function findEntrances(c: ChunkData, o: ChunkBuildOptions): Entrance[] {
+  const out: Entrance[] = [];
+  c.buildings.forEach((b, bi) => {
+    const n = b.pts.length / 2;
+    if (n < 3 || b.minHeight > 2) return;
+    const area = Math.abs(polyArea(b.pts));
+    const poiKind = o.shops.get(bi);
+    let kind: EntranceKind | null = null;
+    if (poiKind && MALL_KINDS.has(poiKind)) kind = 'mall';
+    else if (poiKind && SHOP_KINDS.has(poiKind)) kind = 'shop'; // ground-floor shop, even under a tower
+    else if (b.height >= 28 && area > 250 && (b.kind === BuildingKind.Office || b.kind === BuildingKind.Generic || b.kind === BuildingKind.Hotel || b.kind === BuildingKind.Retail || b.kind === BuildingKind.Apartments)) kind = b.kind === BuildingKind.Apartments ? 'house' : 'office';
+    else if ((b.kind === BuildingKind.House || b.kind === BuildingKind.Terrace || b.kind === BuildingKind.Apartments) && area > 35) kind = 'house';
+    // most OSM buildings are just building=yes: small/low ones are homes, mid-size low-rise ones apartment blocks
+    else if (b.kind === BuildingKind.Generic && area > 35 && area < 3000 && b.height < 24) kind = 'house';
+    else if (b.kind === BuildingKind.Retail && area > 80) { kind = 'shop'; }
+    if (!kind) return;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) { cx += b.pts[i * 2]; cy += b.pts[i * 2 + 1]; }
+    cx /= n; cy /= n;
+    const road = nearestRoadPoint(c, cx, cy);
+    let best = -1, bestScore = Infinity, bx = 0, by = 0, face = 0;
+    const minLen = kind === 'house' ? 2.4 : 3.5;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = b.pts[i * 2], ay = b.pts[i * 2 + 1], ex = b.pts[j * 2], ey = b.pts[j * 2 + 1];
+      const len = Math.hypot(ex - ax, ey - ay);
+      if (len < minLen) continue;
+      const nx = (ey - ay) / len, ny = -(ex - ax) / len; // outward (CCW ring)
+      let t = 0.5;
+      if (road) t = Math.max(1.2 / len, Math.min(1 - 1.2 / len, ((road[0] - ax) * (ex - ax) + (road[1] - ay) * (ey - ay)) / (len * len)));
+      const px = ax + (ex - ax) * t, py = ay + (ey - ay) * t;
+      let score = road ? Math.hypot(road[0] - px, road[1] - py) : -len;
+      if (road && (road[0] - px) * nx + (road[1] - py) * ny < 0) score += 200; // facing away from the street
+      if (score < bestScore) { bestScore = score; best = i; bx = px; by = py; face = Math.atan2(ny, nx); }
+    }
+    if (best < 0) return;
+    out.push({ key: `${c.cx}_${c.cy}:${bi}`, b: bi, x: bx + Math.cos(face) * 1.1, y: by + Math.sin(face) * 1.1, face, kind, poiKind, height: b.height, buildingKind: b.kind, area });
+  });
+  return out;
+}
+
+function quad(buf: GeoBuf, ax: number, ay: number, bx: number, by: number, z0: number, z1: number, col: THREE.Color) {
+  const a0 = buf.vert(ax, z0, -ay, col), b0 = buf.vert(bx, z0, -by, col), b1 = buf.vert(bx, z1, -by, col), a1 = buf.vert(ax, z1, -ay, col);
+  buf.tri(a0, b0, b1);
+  buf.tri(a0, b1, a1);
+}
+
+/** Oriented box: centre (x, y), along-axis angle, half sizes, z range. */
+function obox(buf: GeoBuf, x: number, y: number, ang: number, hl: number, hw: number, z0: number, z1: number, col: THREE.Color, top = true) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const P = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]);
+  for (let i = 0; i < 4; i++) quad(buf, P[i][0], P[i][1], P[(i + 1) % 4][0], P[(i + 1) % 4][1], z0, z1, col);
+  if (top) {
+    const t = P.map((p) => buf.vert(p[0], z1, -p[1], col));
+    buf.tri(t[0], t[1], t[2]);
+    buf.tri(t[0], t[2], t[3]);
+  }
+}
+
+function buildDetails(c: ChunkData, o: ChunkBuildOptions, heightAt: (x: number, y: number) => number, entrances: Entrance[], parked: number[]): { details: THREE.Mesh | null; lamps: THREE.Mesh | null } {
+  const buf = new GeoBuf(false);
+  const lampBuf = new GeoBuf(false);
+  const C = (h: string) => new THREE.Color(h);
+  const glass = C('#26384a'), frame = C('#3a3d42'), wood = C('#6b4a2f'), step = C('#9a958c'), sign = C('#f4f1e6');
+  // doors, awnings, signs
+  for (const e of entrances) {
+    const g = heightAt(e.x, e.y);
+    const dx = e.x - Math.cos(e.face) * 1.04, dy = e.y - Math.sin(e.face) * 1.04; // on the wall
+    const along = e.face + Math.PI / 2;
+    if (e.kind === 'house') {
+      obox(buf, dx, dy, along, 0.55, 0.05, g - 0.2, g + 2.15, wood);
+      obox(buf, dx + Math.cos(e.face) * 0.5, dy + Math.sin(e.face) * 0.5, along, 0.8, 0.45, g - 0.3, g + 0.12, step);
+    } else {
+      const big = e.kind !== 'shop';
+      const hw = big ? 2.2 : 1.25, hh = big ? 3.4 : 2.6;
+      obox(buf, dx, dy, along, hw + 0.15, 0.06, g - 0.2, g + hh + 0.15, frame);
+      obox(buf, dx + Math.cos(e.face) * 0.03, dy + Math.sin(e.face) * 0.03, along, hw, 0.06, g, g + hh, glass);
+      const ac = C(AWNING[e.poiKind ?? (e.kind === 'office' ? 'mall' : '')] ?? '#455a64');
+      const ox = dx + Math.cos(e.face) * 0.9, oy = dy + Math.sin(e.face) * 0.9;
+      obox(buf, ox, oy, along, hw + 1.2, 0.95, g + hh + 0.25, g + hh + 0.55, ac);
+      if (e.kind !== 'office') obox(buf, dx + Math.cos(e.face) * 0.1, dy + Math.sin(e.face) * 0.1, along, hw + 0.6, 0.05, g + hh + 0.7, g + hh + 1.5, sign);
+    }
+  }
+  if (o.streetFurniture) {
+    const pole = C('#4b5055'), head = C('#fff4d8');
+    c.roads.forEach((r, ri) => {
+      if (r.tunnel || r.bridge || r.cls < RoadClass.Primary || r.cls > RoadClass.Residential) return;
+      const hw = roadWidth(r) / 2;
+      let acc = hash01(ri, c.cx, c.cy) * 20;
+      for (let i = 0; i < r.pts.length - 2; i += 2) {
+        const ax = r.pts[i], ay = r.pts[i + 1], bx = r.pts[i + 2], by = r.pts[i + 3];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 0.5) continue;
+        const ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy, ny = ux;
+        const ang = Math.atan2(uy, ux);
+        for (let d = 0; d < len; d += 1) {
+          acc += 1;
+          const px = ax + ux * d, py = ay + uy * d;
+          // street lamp every ~32 m on the left footpath
+          if (acc % 32 < 1) {
+            const lx = px + nx * (hw + 2.4), ly = py + ny * (hw + 2.4);
+            const gz = heightAt(lx, ly);
+            obox(buf, lx, ly, ang, 0.08, 0.08, gz, gz + 6.2, pole);
+            obox(buf, lx - nx * 0.7, ly - ny * 0.7, ang + Math.PI / 2, 0.75, 0.06, gz + 6.1, gz + 6.25, pole);
+            obox(lampBuf, lx - nx * 1.35, ly - ny * 1.35, ang, 0.32, 0.18, gz + 5.95, gz + 6.15, head);
+          }
+          // parked cars along residential / tertiary streets
+          if ((r.cls === RoadClass.Residential || r.cls === RoadClass.Tertiary) && acc % 8 < 1 && d > 10 && d < len - 10) {
+            for (const side of [-1, 1]) {
+              if (hash01(Math.round(px * 3), Math.round(py * 3), side + 5) > 0.45) continue;
+              const cx2 = px + nx * side * (hw - 1.15), cy2 = py + ny * side * (hw - 1.15);
+              // parked cars face the direction of travel on their side (we drive on the left)
+              parked.push(cx2, cy2, heightAt(cx2, cy2), side > 0 ? ang : ang + Math.PI, hash01(Math.round(cx2 * 7), Math.round(cy2 * 7)));
+            }
+          }
+        }
+      }
+    });
+    // rooftop plant + cornices
+    const plant = C('#9ea4a8'), tank = C('#b9b6ad');
+    c.buildings.forEach((b, bi) => {
+      if (b.roof !== 0 || b.height < 8) return;
+      const n = b.pts.length / 2;
+      let gmin = Infinity, gmax = -Infinity, cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) {
+        const h = heightAt(b.pts[i * 2], b.pts[i * 2 + 1]);
+        gmin = Math.min(gmin, h); gmax = Math.max(gmax, h);
+        cx += b.pts[i * 2]; cy += b.pts[i * 2 + 1];
+      }
+      cx /= n; cy /= n;
+      const top = (gmin + gmax) / 2 + b.height;
+      const corn = C('#d8d2c6').lerp(C('#8a8680'), hash01(bi, c.cx));
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = b.pts[i * 2], ay = b.pts[i * 2 + 1], ex = b.pts[j * 2], ey = b.pts[j * 2 + 1];
+        const len = Math.hypot(ex - ax, ey - ay);
+        if (len < 0.5) continue;
+        const nx = (ey - ay) / len * 0.14, ny = -(ex - ax) / len * 0.14;
+        quad(buf, ax + nx, ay + ny, ex + nx, ey + ny, top - 0.45, top + 0.3, corn);
+      }
+      if (!pointInPoly(cx, cy, b.pts)) return;
+      const k = 1 + Math.floor(hash01(bi, c.cy, 3) * 3);
+      for (let q = 0; q < k; q++) {
+        const ox = cx + (hash01(bi, q, 1) - 0.5) * 6, oy = cy + (hash01(bi, q, 2) - 0.5) * 6;
+        if (!pointInPoly(ox, oy, b.pts)) continue;
+        if (q === 0 && b.height < 30) obox(buf, ox, oy, 0, 0.9, 0.9, top, top + 2.2, tank);
+        else obox(buf, ox, oy, hash01(bi, q) * 3, 1.4, 1.0, top, top + 1.2, plant);
+      }
+    });
+  }
+  const g1 = buf.build(), g2 = lampBuf.build();
+  const details = g1 ? new THREE.Mesh(g1, o.materials.vcolor) : null;
+  if (details) { details.castShadow = true; details.receiveShadow = true; details.name = 'details'; }
+  const lamps = g2 ? new THREE.Mesh(g2, o.materials.lamp) : null;
+  if (lamps) lamps.name = 'lamps';
+  return { details, lamps };
+}
+
 // ---------------------------------------------------------------- entry
 export function buildChunk(c: ChunkData, o: ChunkBuildOptions): BuiltChunk {
   const group = new THREE.Group();
@@ -567,8 +776,19 @@ export function buildChunk(c: ChunkData, o: ChunkBuildOptions): BuiltChunk {
   const circles: number[] = [];
   const t = buildTrees(c, o, heightAt, circles);
   if (t) group.add(t);
+  const entrances = findEntrances(c, o);
+  const parked: number[] = [];
+  const { details, lamps } = buildDetails(c, o, heightAt, entrances, parked);
+  if (details) group.add(details);
+  if (lamps) group.add(lamps);
+  const cams: number[] = [];
+  const cm = buildSpeedCameras(c, heightAt, cams);
+  if (cm) group.add(cm);
   return {
     group,
+    entrances,
+    cameras: new Float32Array(cams),
+    parked: new Float32Array(parked),
     decks: new Float32Array(decks),
     treeCircles: new Float32Array(circles),
     dispose() {
@@ -580,4 +800,49 @@ export function buildChunk(c: ChunkData, o: ChunkBuildOptions): BuiltChunk {
       (terrain.material as THREE.Material).dispose();
     },
   };
+}
+
+// ---------------------------------------------------------------- speed cameras
+let cameraMat: THREE.MeshLambertMaterial | null = null;
+
+/** Fixed speed cameras on arterial roads (deterministic per chunk, at most one): a pole with a box on the left kerb. */
+function buildSpeedCameras(c: ChunkData, heightAt: (x: number, y: number) => number, out: number[]): THREE.Mesh | null {
+  for (let ri = 0; ri < c.roads.length && !out.length; ri++) {
+    const r = c.roads[ri];
+    if (r.cls > RoadClass.Secondary || r.bridge || r.tunnel) continue;
+    for (let i = 0; i < r.pts.length - 2; i += 2) {
+      const ax = r.pts[i], ay = r.pts[i + 1], bx = r.pts[i + 2], by = r.pts[i + 3];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 50 || hash01(c.cx * 131 + ri, c.cy * 71 + i, 977) > 0.03) continue;
+      const ang = Math.atan2(by - ay, bx - ax);
+      const off = roadWidth(r) / 2 + 1.8;
+      out.push((ax + bx) / 2 - Math.sin(ang) * off, (ay + by) / 2 + Math.cos(ang) * off, ang, r.speed || 60);
+      break;
+    }
+  }
+  if (!out.length) return null;
+  const pos: number[] = [], nor: number[] = [], col: number[] = [];
+  const box = (w: number, h: number, d: number, m: THREE.Matrix4, color: THREE.Color) => {
+    const g = new THREE.BoxGeometry(w, h, d).applyMatrix4(m).toNonIndexed();
+    pos.push(...g.attributes.position.array);
+    nor.push(...g.attributes.normal.array);
+    for (let k = 0; k < g.attributes.position.count; k++) col.push(color.r, color.g, color.b);
+    g.dispose();
+  };
+  const grey = new THREE.Color('#8a8f94'), dark = new THREE.Color('#2b2f33'), yellow = new THREE.Color('#e8c21a');
+  for (let k = 0; k < out.length; k += 4) {
+    const x = out[k], y = out[k + 1], ang = out[k + 2], z = heightAt(x, y);
+    const base = new THREE.Matrix4().makeTranslation(x, z, -y).multiply(new THREE.Matrix4().makeRotationY(ang));
+    box(0.16, 4.4, 0.16, base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 2.2, 0)), grey);
+    box(0.7, 0.55, 0.5, base.clone().multiply(new THREE.Matrix4().makeTranslation(0.1, 4.3, 0)), dark);
+    box(0.72, 0.12, 0.52, base.clone().multiply(new THREE.Matrix4().makeTranslation(0.1, 3.98, 0)), yellow);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  cameraMat ??= new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mesh = new THREE.Mesh(geo, cameraMat);
+  mesh.name = 'speed cameras';
+  return mesh;
 }

@@ -2,6 +2,8 @@
 
 export interface ItemEffect { hunger?: number; energy?: number; hygiene?: number; fun?: number; health?: number }
 
+export type WeaponKind = 'taser' | 'gun';
+
 export interface ItemDef {
   id: string;
   name: string;
@@ -14,6 +16,9 @@ export interface ItemDef {
   backpackSlots?: number;
   outfit?: boolean;
   rubbish?: boolean; // leaves rubbish after use (Q to bin or litter)
+  weapon?: WeaponKind;
+  illegal?: boolean; // only from the black market; possession is an offence
+  tool?: 'lockpick' | 'mask';
 }
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -32,6 +37,45 @@ export const ITEMS: Record<string, ItemDef> = {
   backpack_m: { id: 'backpack_m', name: 'Daypack (+10 slots)', icon: '🎒', price: 110, backpackSlots: 10 },
   backpack_l: { id: 'backpack_l', name: 'Hiking pack (+16 slots)', icon: '🎒', price: 220, backpackSlots: 16 },
   outfit: { id: 'outfit', name: 'New outfit', icon: '👕', price: 65, outfit: true },
+  // shelf goods you can pick up (F) and pay for at the checkout
+  milk: { id: 'milk', name: 'Milk', icon: '🥛', price: 3.2, carry: true, effect: { hunger: 8 }, rubbish: true },
+  bread: { id: 'bread', name: 'Bread', icon: '🍞', price: 4.5, carry: true, effect: { hunger: 15 } },
+  apple: { id: 'apple', name: 'Apples', icon: '🍎', price: 5, carry: true, effect: { hunger: 10, health: 1 } },
+  cereal: { id: 'cereal', name: 'Cereal', icon: '🥣', price: 6, carry: true, effect: { hunger: 18 } },
+  medicine: { id: 'medicine', name: 'Painkillers', icon: '💊', price: 9, carry: true, effect: { health: 8 } },
+  shirt: { id: 'shirt', name: 'T-shirt', icon: '👕', price: 30, carry: true },
+  // stolen goods (hot): fenced later in the crime update
+  hot_tv: { id: 'hot_tv', name: 'Flat-screen TV (stolen)', icon: '📺', price: 700, carry: true },
+  hot_laptop: { id: 'hot_laptop', name: 'Laptop (stolen)', icon: '💻', price: 900, carry: true },
+  hot_jewellery: { id: 'hot_jewellery', name: 'Jewellery (stolen)', icon: '💍', price: 1200, carry: true },
+  hot_cash: { id: 'hot_cash', name: 'Cash tin (stolen)', icon: '💵', price: 300, carry: true },
+  hot_phone: { id: 'hot_phone', name: 'Phone (stolen)', icon: '📱', price: 400, carry: true },
+  found_wallet: { id: 'found_wallet', name: 'Lost wallet (someone else’s)', icon: '👛', price: 0, carry: true },
+  // black market
+  taser: { id: 'taser', name: 'Taser', icon: '⚡', price: 450, carry: true, weapon: 'taser', illegal: true },
+  handgun: { id: 'handgun', name: 'Handgun', icon: '🔫', price: 2600, carry: true, weapon: 'gun', illegal: true },
+  lockpick: { id: 'lockpick', name: 'Lock picks', icon: '🗝️', price: 220, carry: true, tool: 'lockpick', illegal: true },
+  balaclava: { id: 'balaclava', name: 'Balaclava', icon: '🥷', price: 60, carry: true, tool: 'mask' },
+};
+
+export const BLACK_MARKET_STOCK = ['balaclava', 'lockpick', 'taser', 'handgun'];
+/** The fence pays a fraction of value; stolen goods ('hot_*') and anything you carry. */
+export function fencePrice(id: string): number {
+  const it = ITEMS[id];
+  if (!it) return 0;
+  return Math.round(it.price * (id.startsWith('hot_') ? 0.45 : it.illegal ? 0.5 : 0.3));
+}
+
+/** Items stocked on shop shelves (walk-in shops) by POI kind. */
+export const SHELF_STOCK: Record<string, string[]> = {
+  supermarket: ['milk', 'bread', 'apple', 'cereal', 'snack', 'water', 'energydrink', 'sandwich'],
+  convenience: ['milk', 'bread', 'snack', 'water', 'energydrink'],
+  fuel: ['snack', 'water', 'energydrink', 'pie'],
+  pharmacy: ['medicine', 'firstaid', 'water'],
+  clothes: ['shirt'],
+  department_store: ['shirt', 'firstaid'],
+  sports: ['water', 'energydrink'],
+  bakery: ['bread', 'pie'],
 };
 
 /** What each real-map POI kind sells. */

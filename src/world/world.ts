@@ -3,8 +3,10 @@
 import * as THREE from 'three';
 import { decodeChunk, decodeFar, decodeSkyline, waterBit, HGRID, type ChunkData, type Manifest, type Poi } from './mapdata/format';
 import { loadMapFile, loadMapJson } from './mapdata/loader';
-import { buildChunk, type BuiltChunk, pointInPoly } from './chunkMesh';
-import { makeBuildingMaterial, makeGroundMaterial, makeWaterMaterial, vertexColorLambert } from '../render/materials';
+import { buildChunk, type BuiltChunk, type Entrance, pointInPoly } from './chunkMesh';
+import { makeBuildingMaterial, makeGroundMaterial, makeWaterMaterial, vertexColorLambert, makeLampMaterial } from '../render/materials';
+import { RoadClass } from './mapdata/format';
+import type { Walkway } from '../game/crowd';
 import { buildLandmark } from './landmarks/landmarks';
 import type { QualitySettings } from '../boot/quality';
 
@@ -14,6 +16,7 @@ interface LoadedChunk {
   built: BuiltChunk | null;
   edges: Float32Array; // building edges x0,y0,x1,y1,base,top
   grid: Map<number, number[]>; // 16 m cells -> edge indices
+  walkways: Walkway[];
 }
 
 export class World {
@@ -31,6 +34,11 @@ export class World {
   private failures = new Map<string, number>();
   private landmarks: { obj: THREE.Object3D; x: number; y: number; water: boolean; settled: boolean }[] = [];
   private farGrid: { n: number; size: number; h: Float32Array } | null = null;
+  private shopIndex = new Map<string, Map<number, string>>();
+  /** parked cars that were stolen / moved: key "x,y" (decimetres) */
+  removedParked = new Set<string>();
+  /** bumps whenever the set of loaded parked cars changes (renderer rebuilds instances) */
+  parkedVersion = 0;
 
   constructor(public quality: QualitySettings) {
     this.materials = {
@@ -38,6 +46,7 @@ export class World {
       building: makeBuildingMaterial(quality.windows),
       water: makeWaterMaterial(),
       vcolor: vertexColorLambert(),
+      lamp: makeLampMaterial(),
     };
   }
 
@@ -47,6 +56,15 @@ export class World {
   async load(cityId: string, onProgress?: (p: number) => void): Promise<void> {
     this.cityId = cityId;
     this.manifest = await loadMapJson<Manifest>(`${cityId}/manifest.json`);
+    // building -> business kind, so entrances know what's inside (first POI wins, malls win)
+    for (const p of this.manifest.pois) {
+      if (!p.c || p.b == null) continue;
+      let m = this.shopIndex.get(p.c);
+      if (!m) this.shopIndex.set(p.c, (m = new Map()));
+      const cur = m.get(p.b);
+      const rank = (k?: string) => (k === 'mall' ? 5 : k === 'department_store' ? 4 : k === 'supermarket' ? 3 : k && ['fast_food', 'cafe', 'clothes', 'pharmacy', 'convenience', 'bakery', 'restaurant', 'pub', 'fuel', 'sports'].includes(k) ? 2 : k ? 1 : 0);
+      if (rank(p.k) > rank(cur)) m.set(p.b, p.k);
+    }
     onProgress?.(0.3);
     const [farBuf, skyBuf] = await Promise.all([loadMapFile(`${cityId}/far.bin`), loadMapFile(`${cityId}/skyline.bin`)]);
     this.buildFar(farBuf);
@@ -97,7 +115,7 @@ export class World {
       const buf = await loadMapFile(`${this.cityId}/c/${key}.bin`);
       const data = decodeChunk(buf, this.chunkSize);
       const { edges, grid } = this.indexEdges(data);
-      this.chunks.set(key, { key, data, built: null, edges, grid });
+      this.chunks.set(key, { key, data, built: null, edges, grid, walkways: walkwaysOf(data, key) });
       this.buildQueue.push(key);
     } catch (e) {
       this.failures.set(key, (this.failures.get(key) ?? 0) + 1);
@@ -116,10 +134,13 @@ export class World {
       treeDensity: this.quality.treeDensity,
       hasSea: this.manifest.hasSea,
       tints: this.manifest.tints,
+      shops: this.shopIndex.get(key) ?? new Map(),
+      streetFurniture: true,
       noPier: this.manifest.landmarks.filter((l) => l.kind === 'archBridge').map((l) => ({ x: l.x, y: l.y, r: Number(l.params.span ?? 500) / 2 + 40 })),
       materials: this.materials,
     });
     this.near.add(c.built.group);
+    this.parkedVersion++;
     const i = this.buildQueue.indexOf(key);
     if (i >= 0) this.buildQueue.splice(i, 1);
   }
@@ -134,7 +155,7 @@ export class World {
     let changed = false;
     for (const [k, c] of this.chunks) {
       if (keep.has(k)) continue;
-      if (c.built) { this.near.remove(c.built.group); c.built.dispose(); }
+      if (c.built) { this.near.remove(c.built.group); c.built.dispose(); this.parkedVersion++; }
       this.chunks.delete(k);
       changed = true;
     }
@@ -395,6 +416,20 @@ export class World {
           }
         }
       }
+      // parked cars (two circles each)
+      const pc = this.chunkAt(x, y)?.built?.parked;
+      if (pc) {
+        for (let i = 0; i < pc.length; i += 5) {
+          if (Math.abs(pc[i] - x) > 4 || Math.abs(pc[i + 1] - y) > 4) continue;
+          if (this.removedParked.has(World.parkedKey(pc[i], pc[i + 1]))) continue;
+          for (const s of [-1.15, 1.15]) {
+            const ox = pc[i] + Math.cos(pc[i + 3]) * s, oy = pc[i + 1] + Math.sin(pc[i + 3]) * s;
+            const dx = x - ox, dy = y - oy, rr = 0.85 + r;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < rr * rr && d2 > 1e-8) { const d = Math.sqrt(d2); x = ox + (dx / d) * rr; y = oy + (dy / d) * rr; moved = true; }
+          }
+        }
+      }
       // trunks
       const c = this.chunkAt(x, y);
       const tc = c?.built?.treeCircles;
@@ -461,6 +496,115 @@ export class World {
     return best;
   }
 
+  static parkedKey(x: number, y: number) { return `${Math.round(x * 10)},${Math.round(y * 10)}`; }
+
+  /** Parked cars in loaded chunks: [x, y, z, angle, seed] each, minus stolen ones. */
+  parkedAll(): number[][] {
+    const out: number[][] = [];
+    for (const c of this.chunks.values()) {
+      const p = c.built?.parked;
+      if (!p) continue;
+      for (let i = 0; i < p.length; i += 5) if (!this.removedParked.has(World.parkedKey(p[i], p[i + 1]))) out.push([p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4]]);
+    }
+    return out;
+  }
+
+  parkedNear(x: number, y: number, r: number): number[] | null {
+    let best: number[] | null = null, bd = r;
+    const cs = this.chunkSize;
+    const cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const p = this.chunks.get(`${cx + dx}_${cy + dy}`)?.built?.parked;
+      if (!p) continue;
+      for (let i = 0; i < p.length; i += 5) {
+        const d = Math.hypot(p[i] - x, p[i + 1] - y);
+        if (d < bd && !this.removedParked.has(World.parkedKey(p[i], p[i + 1]))) { bd = d; best = [p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4]]; }
+      }
+    }
+    return best;
+  }
+
+  /** Speed cameras within r metres: [x, y, roadAngle, limit][]. */
+  camerasNear(x: number, y: number, r: number): number[][] {
+    const out: number[][] = [];
+    const cs = this.chunkSize, n = Math.ceil(r / cs);
+    const cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+    for (let dx = -n; dx <= n; dx++) for (let dy = -n; dy <= n; dy++) {
+      const p = this.chunks.get(`${cx + dx}_${cy + dy}`)?.built?.cameras;
+      if (!p) continue;
+      for (let i = 0; i < p.length; i += 4) if (Math.hypot(p[i] - x, p[i + 1] - y) < r) out.push([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+    }
+    return out;
+  }
+
+  /** Streets cars can drive on, from loaded chunks. */
+  drivableNear(x: number, y: number, r: number): DriveRoad[] {
+    const out: DriveRoad[] = [];
+    const cs = this.chunkSize;
+    const cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+    const k = Math.ceil(r / cs);
+    for (let dx = -k; dx <= k; dx++) for (let dy = -k; dy <= k; dy++) {
+      const c = this.chunks.get(`${cx + dx}_${cy + dy}`);
+      if (!c?.built) continue;
+      c.data.roads.forEach((rd, i) => {
+        if (rd.tunnel || rd.cls > RoadClass.Service || rd.pts.length < 4) return;
+        out.push({ id: `${c.key}:${i}`, pts: rd.pts, z: rd.z, oneway: rd.oneway, lanes: rd.lanes, speed: rd.speed, cls: rd.cls });
+      });
+    }
+    return out;
+  }
+
+  /** Speed limit (km/h) of the street at (x, y), from OSM maxspeed. */
+  speedLimitAt(x: number, y: number): number | null {
+    const c = this.chunkAt(x, y);
+    if (!c) return null;
+    let best: number | null = null, bd = 14;
+    for (const r of c.data.roads) {
+      if (r.cls > RoadClass.Service || r.tunnel) continue;
+      for (let i = 0; i < r.pts.length - 2; i += 2) {
+        const ax = r.pts[i], ay = r.pts[i + 1], bx = r.pts[i + 2], by = r.pts[i + 3];
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+        const d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
+        if (d < bd) { bd = d; best = r.speed; }
+      }
+    }
+    return best;
+  }
+
+  entrancesNear(x: number, y: number, r: number): Entrance[] {
+    const out: Entrance[] = [];
+    const cs = this.chunkSize;
+    const cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+    const k = Math.ceil(r / cs);
+    for (let dx = -k; dx <= k; dx++) for (let dy = -k; dy <= k; dy++) {
+      const c = this.chunks.get(`${cx + dx}_${cy + dy}`);
+      for (const e of c?.built?.entrances ?? []) if (Math.abs(e.x - x) < r && Math.abs(e.y - y) < r) out.push(e);
+    }
+    return out;
+  }
+
+  homesNear(x: number, y: number, r: number): { x: number; y: number }[] {
+    return this.entrancesNear(x, y, r).filter((e) => e.kind === 'house').map((e) => ({ x: e.x, y: e.y }));
+  }
+
+  entranceByKey(key: string): Entrance | null {
+    const c = this.chunks.get(key.split(':')[0]);
+    return c?.built?.entrances.find((e) => e.key === key) ?? null;
+  }
+
+  walkwaysNear(x: number, y: number, r: number): Walkway[] {
+    const out: Walkway[] = [];
+    const cs = this.chunkSize;
+    const cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+    const k = Math.ceil(r / cs);
+    for (let dx = -k; dx <= k; dx++) for (let dy = -k; dy <= k; dy++) {
+      const c = this.chunks.get(`${cx + dx}_${cy + dy}`);
+      if (c?.built) out.push(...c.walkways);
+    }
+    return out;
+  }
+
   poisOf(kinds: string[]): Poi[] {
     return this.manifest.pois.filter((p) => kinds.includes(p.k));
   }
@@ -499,4 +643,38 @@ export class World {
     for (const c of this.chunks.values()) c.built?.dispose();
     this.chunks.clear();
   }
+}
+
+/** Sidewalks (offset both sides of streets) and footpaths, as walkable polylines. */
+function walkwaysOf(c: ChunkData, key: string): Walkway[] {
+  const out: Walkway[] = [];
+  for (const r of c.roads) {
+    if (r.tunnel || r.bridge) continue;
+    if (r.cls === RoadClass.Footway || r.cls === RoadClass.Pedestrian) { out.push({ pts: r.pts, key }); continue; }
+    if (r.cls < RoadClass.Primary || r.cls > RoadClass.Residential) continue;
+    const off = Math.max(2, r.lanes) * 1.65 + 2.2;
+    for (const side of [-1, 1]) {
+      const n = r.pts.length / 2;
+      const pts = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+        const dx = r.pts[b * 2] - r.pts[a * 2], dy = r.pts[b * 2 + 1] - r.pts[a * 2 + 1];
+        const len = Math.hypot(dx, dy) || 1;
+        pts[i * 2] = r.pts[i * 2] + (-dy / len) * off * side;
+        pts[i * 2 + 1] = r.pts[i * 2 + 1] + (dx / len) * off * side;
+      }
+      out.push({ pts, key });
+    }
+  }
+  return out;
+}
+
+export interface DriveRoad {
+  id: string;
+  pts: Float32Array;
+  z: Float32Array | null;
+  oneway: boolean;
+  lanes: number;
+  speed: number;
+  cls: number;
 }

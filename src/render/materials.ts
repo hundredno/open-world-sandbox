@@ -63,3 +63,16 @@ export function makeWaterMaterial(): THREE.MeshPhongMaterial {
 }
 
 export const vertexColorLambert = (): THREE.MeshLambertMaterial => new THREE.MeshLambertMaterial({ vertexColors: true });
+
+/** Street lamp heads: lit at night (emissive scales with uNight). */
+export function makeLampMaterial(): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = sharedUniforms.uNight;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.86, 0.6) * uNight * 1.6;');
+  };
+  m.customProgramCacheKey = () => 'lamp-v1';
+  return m;
+}

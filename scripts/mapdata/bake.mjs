@@ -755,6 +755,68 @@ async function bakeCity(city) {
     }
   }
 
+  // ---- routing graph (all streets, junctions preserved) for the waypoint route line ----
+  {
+    const RT = H + 140;
+    const keyOf = (p) => `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
+    const roadEls = layers.roads.elements.filter((el) => {
+      const t = el.tags || {};
+      const cls = ROAD_CLASS[t.highway];
+      return cls != null && cls <= 7 && el.geometry && t.area !== 'yes' && !(t.tunnel && t.tunnel !== 'no' && t.tunnel !== 'building_passage') && !(t.access === 'private');
+    });
+    const uses = new Map();
+    for (const el of roadEls) {
+      el.geometry.forEach((g, i) => {
+        if (!g) return;
+        const k = keyOf(g);
+        uses.set(k, (uses.get(k) ?? 0) + (i === 0 || i === el.geometry.length - 1 ? 2 : 1));
+      });
+    }
+    const nodeIdx = new Map();
+    const nodes = [];
+    const nodeOf = (k, x, y) => {
+      let i = nodeIdx.get(k);
+      if (i == null) { i = nodes.length; nodeIdx.set(k, i); nodes.push([x, y]); }
+      return i;
+    };
+    const edges = [];
+    for (const el of roadEls) {
+      const cls = ROAD_CLASS[el.tags.highway];
+      const g = el.geometry.filter(Boolean);
+      let piece = [];
+      let startKey = null;
+      for (let i = 0; i < g.length; i++) {
+        const [x, y] = proj.toXY(g[i].lat, g[i].lon);
+        const k = keyOf(g[i]);
+        piece.push([x, y]);
+        if (startKey == null) { startKey = k; continue; }
+        const junction = (uses.get(k) ?? 0) >= 2 || i === g.length - 1;
+        if (!junction) continue;
+        const inside = piece.some((q) => Math.abs(q[0]) < RT && Math.abs(q[1]) < RT);
+        if (inside && piece.length >= 2) {
+          const a = nodeOf(startKey, piece[0][0], piece[0][1]);
+          const b = nodeOf(k, x, y);
+          const mid = simplify(piece, 1.2).slice(1, -1);
+          if (a !== b || mid.length) edges.push({ a, b, cls, mid });
+        }
+        piece = [[x, y]];
+        startKey = k;
+      }
+    }
+    const W = new Writer();
+    W.u32(0x54554f52); // 'ROUT'
+    W.u32(nodes.length);
+    const q = (v) => Math.max(-32767, Math.min(32767, Math.round(v * 10)));
+    for (const [x, y] of nodes) { W.i16(q(x)); W.i16(q(y)); }
+    W.u32(edges.length);
+    for (const e of edges) {
+      W.u32(e.a); W.u32(e.b); W.u8(e.cls); W.u8(0); W.u16(e.mid.length);
+      for (const [x, y] of e.mid) { W.i16(q(x)); W.i16(q(y)); }
+    }
+    writeFileSync(`${outDir}/routes.bin`, W.out());
+    console.log(`  routes: ${nodes.length} junctions, ${edges.length} street segments`);
+  }
+
   // ---- far terrain (24 km) ----
   {
     const W = new Writer();

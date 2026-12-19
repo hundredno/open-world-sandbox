@@ -15,6 +15,9 @@ export class Hud {
   private prompts = h('div', { class: 'prompt-wrap' });
   private toasts = h('div', { class: 'toasts' });
   private fadeEl = h('div', { class: 'fade' });
+  private wanted = h('div', { class: 'wanted', style: 'display:none' });
+  private speedo = h('div', { class: 'speedo', style: 'display:none' });
+  private crosshair = h('div', { class: 'crosshair', style: 'display:none' }, '+');
   private lastPrompts = '';
 
   constructor(cb: { onPhone: () => void; onBackpack: () => void; onPause: () => void }) {
@@ -33,6 +36,9 @@ export class Hud {
         h('div', { class: 'chip-box', style: 'display:grid;gap:4px;min-width:150px' }, this.money, this.clock, this.needs),
         h('div', null),
       ),
+      this.wanted,
+      this.speedo,
+      this.crosshair,
       h('div', { class: 'hud-buttons' }, btn('📱', 'Phone (Tab)', cb.onPhone), btn('🎒', 'Backpack (E)', cb.onBackpack), btn('☰', 'Pause (Esc)', cb.onPause)),
       h('div', { class: 'chip-box', style: 'position:absolute;left:calc(8px + var(--safe-l));bottom:calc(22px + var(--safe-b));pointer-events:none' }, this.where),
       this.prompts,
@@ -76,4 +82,48 @@ export class Hud {
   }
 
   setVisible(v: boolean) { this.root.style.display = v ? '' : 'none'; }
+
+  setCrosshair(on: boolean) { this.crosshair.style.display = on ? '' : 'none'; }
+
+  /** Speed camera flash. */
+  flash() {
+    const f = h('div', { class: 'flash' });
+    ui().append(f);
+    setTimeout(() => f.remove(), 700);
+  }
+
+  /** A speech bubble at screen position (x, y) in CSS pixels; returns a handle to move/remove it. */
+  bubble(text: string, tone: 'good' | 'bad' | 'funny' | 'info' = 'info'): { el: HTMLElement; move(x: number, y: number, visible: boolean): void; remove(): void } {
+    const el = h('div', { class: `bubble ${tone}` }, text);
+    this.root.append(el);
+    return {
+      el,
+      move(x, y, visible) { el.style.display = visible ? '' : 'none'; el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`; },
+      remove() { el.remove(); },
+    };
+  }
+
+  setDriving(d: { kmh: number; limit: number | null; licence: string; test: string | null } | null) {
+    if (!d) { this.speedo.style.display = 'none'; return; }
+    this.speedo.style.display = '';
+    const over = d.limit != null && d.kmh > d.limit + 2;
+    this.speedo.innerHTML = '';
+    this.speedo.append(
+      h('b', { class: over ? 'bad' : '' }, `${Math.round(d.kmh)}`), h('span', null, ' km/h'),
+      d.limit != null ? h('span', { class: 'limit' }, String(d.limit)) : '',
+      d.licence === 'none' || d.licence === 'learner' ? h('span', { class: 'muted', style: 'margin-left:8px;font-size:12px' }, d.licence === 'learner' ? 'L' : 'no licence')
+        : d.licence === 'suspended' ? h('span', { class: 'pplate', style: 'background:#333' }, 'SUSPENDED')
+        : d.licence === 'full' ? '' : h('span', { class: 'pplate' }, 'P'),
+      d.test ? h('div', { style: 'font-size:12px;margin-top:4px;color:#ffd166' }, d.test) : '',
+    );
+  }
+
+  setWanted(level: number, status: string, eta: number) {
+    if (level <= 0 && status === 'idle') { this.wanted.style.display = 'none'; return; }
+    this.wanted.style.display = '';
+    const stars = '★'.repeat(Math.max(1, level)) + '☆'.repeat(Math.max(0, 3 - level));
+    const what = status === 'dispatched' ? `police on the way (~${eta}s)` : status === 'chasing' ? 'POLICE CHASING — run & break line of sight!' : status === 'searching' ? 'police searching the area' : 'wanted';
+    this.wanted.textContent = `🚨 ${stars} ${what}`;
+    this.wanted.classList.toggle('hot', status === 'chasing');
+  }
 }
